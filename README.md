@@ -11,6 +11,8 @@ DB·JPA 학습용 실습 리포. 학습 자료와 코드의 원천은 공부계�
 docker compose up -d --wait
 # Git Bash는 /sql 경로를 Windows 경로로 바꾸므로 MSYS_NO_PATHCONV=1 이 필요하다. PowerShell은 필요 없다.
 MSYS_NO_PATHCONV=1 docker exec db-lab-pg psql -U lab -d lab -f /sql/02-seed.sql
+# 끝낼 때는 -v 까지. postgres:18 이미지가 만든 익명 볼륨이 남지 않는다.
+docker compose down -v
 ```
 
 | 파일 | 샘플 |

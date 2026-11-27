@@ -10,4 +10,10 @@ EXPLAIN (ANALYZE, BUFFERS, COSTS OFF, TIMING OFF)
 SELECT id, created_at, amount FROM orders
 WHERE customer_id::text = '42' AND created_at >= '2026-06-01'
 ORDER BY created_at DESC LIMIT 20;
+
+\echo '=== F2. 고침: 리터럴 쪽을 컬럼 형에 맞춘다 ==='
+EXPLAIN (ANALYZE, BUFFERS, COSTS OFF, TIMING OFF)
+SELECT id, created_at, amount FROM orders
+WHERE customer_id = '42'::int AND created_at >= '2026-06-01'
+ORDER BY created_at DESC LIMIT 20;
 DROP INDEX idx_orders_customer_created;
