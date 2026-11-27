@@ -1,0 +1,18 @@
+# db-lab
+
+DB·JPA 학습용 실습 리포. 학습 자료와 코드의 원천은 공부계획 리포의 `topics/db-jpa/` 샘플 MD이고, 이 리포는 그 코드를 실제로 돌린 **실행 증거**다.
+
+- DB: PostgreSQL 18 (Docker, 호스트 포트 15433)
+- 로컬 전용 학습 계정: `lab` / `lab`
+
+## 실행
+
+```bash
+docker compose up -d --wait
+# Git Bash는 /sql 경로를 Windows 경로로 바꾸므로 MSYS_NO_PATHCONV=1 이 필요하다. PowerShell은 필요 없다.
+MSYS_NO_PATHCONV=1 docker exec db-lab-pg psql -U lab -d lab -f /sql/02-seed.sql
+```
+
+| 파일 | 샘플 |
+|---|---|
+| `sql/02-*.sql` | 02. 인덱스·실행계획 비교 |
