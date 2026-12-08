@@ -1,0 +1,22 @@
+# jpa/src/main/resources/application.yml
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:15433/lab
+    username: lab
+    password: lab
+  jpa:
+    open-in-view: false
+    hibernate:
+      # create-drop이면 @DirtiesContext로 닫힌 컨텍스트가 스키마를 지워, 캐시된 다른 컨텍스트가 깨진다
+      ddl-auto: create
+    properties:
+      hibernate:
+        # 02 실습의 orders 테이블과 섞이지 않게 별도 스키마를 쓴다
+        default_schema: jpa04
+        hbm2ddl.create_namespaces: true
+        jdbc.batch_size: 50
+        order_inserts: true
+logging:
+  level:
+    # SQL을 눈으로 보고 싶으면 DEBUG로 올린다. 세기는 QueryCounter가 한다
+    org.hibernate.SQL: INFO

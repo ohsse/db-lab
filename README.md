@@ -18,3 +18,4 @@ docker compose down -v
 | 파일 | 샘플 |
 |---|---|
 | `sql/02-*.sql` | 02. 인덱스·실행계획 비교 |
+| `jpa/` (Gradle, `./gradlew test`) | 04. JPA가 내보내는 SQL 세기 |
