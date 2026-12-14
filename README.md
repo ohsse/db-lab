@@ -19,3 +19,4 @@ docker compose down -v
 |---|---|
 | `sql/02-*.sql` | 02. 인덱스·실행계획 비교 |
 | `jpa/` (Gradle, `./gradlew test`) | 04. JPA가 내보내는 SQL 세기 |
+| `sql/06-*.sql` (dblink로 두 세션) | 06. lost update·직렬화 실패·데드락 재현 |
