@@ -76,6 +76,7 @@ class CapstoneTest {
             total += plan.buffers();
             if (i < 2) { // 목록 쿼리와 count 쿼리는 계획 전체를 찍는다. N+1 쿼리는 합계에만 넣는다
                 System.out.println("[07] " + scenario + " #" + (i + 1) + " Buffers " + plan.buffers());
+                System.out.println("[07]   SQL: " + sent.get(i).sql());
                 plan.lines().forEach(l -> System.out.println("[07]   " + l));
             }
         }
