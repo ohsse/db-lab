@@ -2,3 +2,5 @@
 *.log
 jpa/build/
 jpa/.gradle/
+concurrency/build/
+concurrency/.gradle/
