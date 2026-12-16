@@ -1,6 +1,9 @@
 # concurrency/src/main/resources/application.yml
 server:
   port: 18080
+  tomcat:
+    # 기본 100이면 VU 수백이 한꺼번에 연결할 때 connection refused가 섞여 요청 수가 맞지 않는다
+    accept-count: 1000
 spring:
   datasource:
     url: jdbc:postgresql://localhost:15434/lab
