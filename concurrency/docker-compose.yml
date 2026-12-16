@@ -1,4 +1,5 @@
 # concurrency/docker-compose.yml — 동시성·Redis 실습 전용 인프라. 계정·비밀번호는 로컬 전용 학습 값이다.
+# 포트는 이 PC에서만 접속되게 127.0.0.1에 묶는다.
 # 리포 루트의 compose(db-jpa 주제용, 15433)와 따로 뜬다. down -v 해도 서로의 데이터를 지우지 않는다.
 name: db-lab-concurrency
 services:
@@ -11,9 +12,10 @@ services:
       POSTGRES_DB: lab
       TZ: Asia/Seoul
     ports:
-      - "15434:5432"
+      - "127.0.0.1:15434:5432"
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "lab", "-d", "lab"]
+      # -h가 없으면 유닉스 소켓으로 확인해, 첫 초기화 때 잠깐 뜨는 임시 서버도 정상으로 본다
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "lab", "-d", "lab"]
       interval: 3s
       timeout: 3s
       retries: 20
@@ -23,7 +25,7 @@ services:
     # 메모리가 모자라도 키를 지우지 않고 쓰기를 거절한다. 발급 명단이 조용히 사라지면 안 된다
     command: ["redis-server", "--maxmemory-policy", "noeviction"]
     ports:
-      - "16379:6379"
+      - "127.0.0.1:16379:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 3s

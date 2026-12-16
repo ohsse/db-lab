@@ -34,7 +34,7 @@ export const options = {
 // 409(품절·중복)는 정상 거절이다. 실패율에 넣지 않는다
 http.setResponseCallback(http.expectedStatuses(200, 409));
 
-const KINDS = ['success', 'reject', 'error', 'network'];
+const KINDS = ['success', 'reject', 'error', 'timeout', 'network'];
 const counts = {};
 const times = {};
 for (const kind of KINDS) {
@@ -42,18 +42,26 @@ for (const kind of KINDS) {
   times[kind] = new Trend(`t_${kind}`, true);
 }
 
-// status 0은 서버의 응답이 아니라 연결 실패다(k6 컨테이너 ↔ 호스트 구간). 서버 오류와 섞지 않는다
-const KIND_OF = { 200: 'success', 409: 'reject', 0: 'network' };
+// status 0은 응답을 받지 못한 것이다. 60초 안에 응답이 없으면 timeout(서버가 느리다),
+// 나머지는 network(k6 컨테이너 ↔ 호스트 구간의 연결 실패)로 나눈다
+const REQUEST_TIMEOUT = 1050;
+function kindOf(res) {
+  if (res.status === 200) return 'success';
+  if (res.status === 409) return 'reject';
+  if (res.status === 0) return res.error_code === REQUEST_TIMEOUT ? 'timeout' : 'network';
+  return 'error';
+}
 
 export default function () {
   const n = exec.scenario.iterationInTest;       // 시나리오 전체에서 겹치지 않는 번호 → 서로 다른 사용자
   const res = http.post(`${BASE}/coupons/${(n % COUPONS) + 1}/issue/${STRATEGY}?userId=${n + 1}&holdMs=${HOLD_MS}`);
-  const kind = KIND_OF[res.status] || 'error';
+  if (res.status === 400) exec.test.abort(`잘못된 요청이다. STRATEGY=${STRATEGY} 를 확인한다`);
+  const kind = kindOf(res);
   counts[kind].add(1);
   times[kind].add(res.timings.duration);
 }
 
-// 결과를 종류별 한 줄로 줄인다. 성공과 거절의 지연을 섞으면 p95가 좋아 보인다
+// 결과를 종류별 한 줄로 줄인다. 발급과 거절은 지연이 크게 달라서 섞으면 p95가 무엇의 값인지 알 수 없다
 export function handleSummary(data) {
   const value = (name, key) => (data.metrics[name] ? data.metrics[name].values[key] : 0);
   const lines = [`[k6] ${STRATEGY} ${JSON.stringify(SCENARIO)}`];
