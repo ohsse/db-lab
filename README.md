@@ -15,6 +15,7 @@ PostgreSQL·JPA·Redis에서 자주 만나는 성능·정합성 문제를 **재�
 | [3. JPA가 보내는 SQL 수](#3-jpa가-보내는-sql-수) | JPA 코드가 SQL을 몇 번 보내나? | N+1 조회 21번 → fetch join 1번 |
 | [4. 동시성 이상 현상](#4-동시성-이상-현상) | lost update·write skew·데드락은 어떻게 나고 어떻게 막나? | 두 세션으로 재현하고 해법별 최종 값 확인 |
 | [5. 느린 목록 API](#5-느린-목록-api) | 깊은 페이지가 느린 원인은? | SQL 22번·버퍼 3,450 → SQL 1번·버퍼 64 |
+| [6. 장애 주입과 분산락](#6-장애-주입과-분산락) | Redis와 DB가 어긋나거나 락이 깨지면? | 같은 장애에서 DB 조건이 있으면 100장, 없으면 160장. 어긋난 자리는 대사로 0건까지 복구 |
 
 **환경:** Windows 11, Docker Desktop, PostgreSQL 18.7, Redis 8.4.10, Spring Boot 3.5.16, JDK 25, k6 2.4.0
 
@@ -139,6 +140,54 @@ PostgreSQL·JPA·Redis에서 자주 만나는 성능·정합성 문제를 **재�
 
 ---
 
+## 6. 장애 주입과 분산락
+
+코드: [`concurrency/`](concurrency/)의 `FaultTest`, `LockIssuerTest`, `Reconciler`, `RedisLock`
+
+실험 1의 `redis-lua` 방식에 장애를 한 지점씩 넣고 Redis 명단과 DB 발급 이력이 몇 건 어긋나는지 셌다. DB 트리거, Redis ACL, `CLIENT PAUSE`로 장애를 넣고 요청을 하나씩 보내므로, 실행할 때마다 같은 결과가 나온다.
+
+### Redis와 DB가 어긋날 때: 쿠폰 100장
+
+| 장애 | 결과 | 어긋난 건수 | 대사 뒤 |
+|---|---|---|---|
+| DB 저장 실패 10건 | 90장 발급. 보상 코드가 Redis 자리를 돌려줬다 | 0 | - |
+| DB 저장 실패 10건 + 보상도 실패 | 90장만 나갔는데 **품절** | 10 | 0 |
+| Redis 응답 타임아웃 1건 | 앱은 예외를 받았지만 Redis에는 자리가 잡혔다 | 1 | 0 |
+| 60장 발급 뒤 Redis 전체 손실 | 발급을 멈춘다(fail-closed) | 60 | 0 |
+| 60장 발급 뒤 명단만 손실, 새 요청 100건 | DB의 조건부 UPDATE가 막아 **100장** | 60 | 0 |
+| 위와 같고 조건부 UPDATE가 없음 | **160장** 초과 발급 | 60 | - |
+
+- 보상까지 실패하면 쿠폰을 받지 못한 10명이 다시 시도해도 **"중복"** 응답을 받는다. 초과 발급이 아니라서 발급 수만 봐서는 드러나지 않는다.
+- 그래서 DB를 기준으로 Redis를 맞추는 **대사**를 따로 두었다. 초당 200건의 부하 중에 Redis를 비우고 3초 뒤 대사를 돌렸다. 3회 모두 416~527건의 차이를 찾았고, 부하가 끝난 뒤에는 차이 0건, 발급 1,000장(재고 1,000장)이었다.
+
+### 락이 깨질 때
+
+마지막 한 장을 두고, A가 락을 쥔 채 멈춘 사이 락이 만료되어 B도 락을 얻은 상황이다.
+
+| 저장소의 확인 | B가 쓰고 A가 늦게 쓰면 |
+|---|---|
+| 없음 | **2장** 발급 |
+| 펜싱 토큰 | 1장. 늦은 A의 작은 토큰을 거절한다 |
+| 조건부 UPDATE | 1장. 재고가 없어 거절한다 |
+
+- 펜싱 토큰도 만능이 아니다. B가 재고를 읽은 뒤 A가 **먼저** 쓰면 토큰이 순서대로 통과해 다시 2장이 나간다.
+- 락을 `@Transactional` 안에서 풀면 커밋보다 먼저 풀린다. 락이 만료되지 않아도 100장 한정 쿠폰이 157 · 112 · 166장 나갔다(요청 2,000건, 3회).
+
+### 네 방식 비교: 초당 400건, 10초
+
+| 방식 | 거절 응답 중앙값 | 거절 p95 | 출발하지 못한 요청(3회 범위) |
+|---|---|---|---|
+| `pessimistic` | 1,951.9ms | 2,348.1ms | 1,011~1,476 |
+| `conditional` | 3.0ms | 8.2ms | 0 |
+| `redis-lua` | 2.7ms | 4.2ms | 0 |
+| `redis-lock` | 2,791.9ms | 12,453.2ms | 2,046~2,574 |
+
+시간은 3회의 중앙값이다. 네 방식 모두 정확히 100장을 발급했다. 조건을 SQL 한 문장으로 쓸 수 있는 문제라면 **분산락 없이 조건부 UPDATE로 충분하다.**
+
+여기서 쓴 `redis-lock`은 원리를 보려고 직접 만든 최소 구현이다. Redisson 같은 라이브러리의 성능으로 읽으면 안 된다.
+
+---
+
 ## 실행
 
 Docker와 JDK 25가 필요하다. 명령은 Git Bash 기준이다. 계정 `lab` / `lab`은 로컬 학습용이다.
@@ -160,19 +209,20 @@ MSYS_NO_PATHCONV=1 docker exec db-lab-pg psql -U lab -d lab -f /sql/02-compare.s
 docker compose down -v
 ```
 
-### 실험 1 (PostgreSQL 15434, Redis 16379, 앱 18080)
+### 실험 1·6 (PostgreSQL 15434, Redis 16379, 앱 18080)
 
 인프라를 따로 띄우므로 위의 DB와 서로 영향을 주지 않는다.
 
 ```bash
 cd concurrency
 docker compose up -d --wait
-./gradlew test        # 방식별 정합성
+./gradlew test        # 방식별 정합성(실험 1), 장애 주입과 락(실험 6)
 ./gradlew bootRun     # 다른 터미널에서: STRATEGY=naive ./k6/run.sh
+                      # 부하 중에 Redis를 비우고 되돌리기: ./k6/flush-drill.sh
 docker compose down -v
 ```
 
-`STRATEGY`에는 `naive`, `pessimistic`, `conditional`, `redis-lua`를 넣는다.
+`STRATEGY`에는 `naive`, `pessimistic`, `conditional`, `redis-lua`, `redis-lock`, `redis-lock-in-tx`(일부러 틀리게 둔 방식)를 넣는다.
 
 ---
 
