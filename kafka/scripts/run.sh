@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # kafka/scripts/run.sh — 시나리오 하나를 새 토픽·새 그룹·빈 테이블로 실행하고 건수를 집계한다.
-# 사용: ./scripts/run.sh <slow|crash|stop|assignor>
+# 사용: ./scripts/run.sh <slow|loop|crash|stop|assignor>
 # 예:   ./scripts/run.sh slow                       처리가 느려 그룹에서 빠지는 A, 이어받는 B
 #       IDEMPOTENT=true ./scripts/run.sh slow       같은 상황에 멱등 처리
 #       MAX_POLL_RECORDS=1 ./scripts/run.sh slow    한 번에 한 건만 받기
+#       ./scripts/run.sh loop                       이어받을 B가 없을 때. 첫 건부터 75초 동안 본다
 #       ./scripts/run.sh crash                      4건째 반영 직후 강제 종료, 다시 기동
 #       ACK_MODE=record ./scripts/run.sh crash      건마다 커밋할 때의 강제 종료
 #       ./scripts/run.sh stop                       4건째 반영 직후 정상 종료, 다시 기동
@@ -13,7 +14,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export MSYS_NO_PATHCONV=1   # Git Bash가 컨테이너 안의 경로를 Windows 경로로 바꾸지 않게 한다
 
-SCENARIO=${1:?시나리오를 적는다: slow, crash, stop, assignor}
+SCENARIO=${1:?시나리오를 적는다: slow, loop, crash, stop, assignor}
 COMMAND=${COMMAND:-ADJUST}  # ADJUST면 +1을 10번, SET이면 25로 맞추기를 10번
 RUN="$SCENARIO-$(date +%H%M%S)"
 JAR=build/libs/kafka-lab-0.0.1.jar
@@ -83,6 +84,13 @@ case "$SCENARIO" in
     app B DELAY_MS=0
     wait_for 120 "10건이 모두 커밋되지 않았다" all_committed
     sleep 15   # A가 늦게 처리하는 건까지 본다
+    ;;
+  loop)   # 이어받을 컨슈머가 없으면 A가 쫓겨났다가 다시 들어와 같은 레코드를 또 받는다
+    load
+    app A DELAY_MS=2000 MAX_POLL_INTERVAL_MS=10000
+    wait_for 60 "A가 첫 건을 받지 못했다" received A 1
+    sleep 75
+    echo "[결과] A가 그룹에서 빠진 횟수 $(grep -c 'sending LeaveGroup request' "logs/$RUN-A.log")"
     ;;
   crash|stop)
     load
