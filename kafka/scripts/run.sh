@@ -8,7 +8,7 @@
 #       ./scripts/run.sh crash                      4건째 반영 직후 강제 종료, 다시 기동
 #       ACK_MODE=record ./scripts/run.sh crash      건마다 커밋할 때의 강제 종료
 #       ./scripts/run.sh stop                       4건째 반영 직후 정상 종료, 다시 기동
-#       DELAY_MS=6000 ./scripts/run.sh stop         남은 처리(36초)가 스프링의 종료 제한(30초)보다 길 때
+#       DELAY_MS=7000 ./scripts/run.sh stop         남은 처리(42초)가 스프링의 종료 제한(30초)보다 길 때
 #       ASSIGNOR=org.apache.kafka.clients.consumer.CooperativeStickyAssignor ./scripts/run.sh assignor
 set -euo pipefail
 cd "$(dirname "$0")/.."
