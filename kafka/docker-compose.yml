@@ -1,0 +1,46 @@
+# kafka/docker-compose.yml — Kafka 실습 전용 인프라. 계정·비밀번호는 로컬 전용 학습 값이다.
+# 포트는 이 PC에서만 접속되게 127.0.0.1에 묶는다. 다른 실습의 compose와 따로 떠서 서로의 데이터를 지우지 않는다.
+name: db-lab-kafka
+services:
+  broker:
+    image: apache/kafka:3.9.2
+    container_name: kafka-lab-broker
+    environment:
+      # 브로커와 컨트롤러를 한 프로세스가 겸하는 KRaft 단일 노드. 복제가 없으므로 유실 실험에는 쓰지 않는다
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      # HOST는 이 PC의 앱이, INTERNAL은 컨테이너 안의 CLI가 쓴다
+      KAFKA_LISTENERS: INTERNAL://:9092,CONTROLLER://:9093,HOST://:19092
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://localhost:9092,HOST://localhost:19092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT,HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      # 오타 난 토픽이 조용히 생기지 않게 한다
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+    ports:
+      - "127.0.0.1:19092:19092"
+    healthcheck:
+      test: ["CMD", "/opt/kafka/bin/kafka-topics.sh", "--bootstrap-server", "localhost:9092", "--list"]
+      interval: 5s
+      timeout: 10s
+      retries: 20
+  pg:
+    image: postgres:18
+    container_name: kafka-lab-pg
+    environment:
+      POSTGRES_USER: lab
+      POSTGRES_PASSWORD: lab
+      POSTGRES_DB: lab
+      TZ: Asia/Seoul
+    ports:
+      - "127.0.0.1:15435:5432"
+    healthcheck:
+      # -h가 없으면 유닉스 소켓으로 확인해, 첫 초기화 때 잠깐 뜨는 임시 서버도 정상으로 본다
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "lab", "-d", "lab"]
+      interval: 3s
+      timeout: 3s
+      retries: 20

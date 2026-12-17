@@ -1,0 +1,42 @@
+# kafka/src/main/resources/application.yml
+# 실험마다 환경 변수로 바꾼다. 콜론 뒤가 기본값이다
+lab:
+  instance: ${INSTANCE:A}
+  topic: ${TOPIC:device-commands}
+  idempotent: ${IDEMPOTENT:false}
+  delay-ms: ${DELAY_MS:0}        # 명령 한 건을 처리하는 데 걸리는 시간(느린 설비 호출을 흉내 낸다)
+  crash-after: ${CRASH_AFTER:0}  # N건째를 DB에 반영한 직후 프로세스를 끊는다. 0이면 끈다
+  stop-after: ${STOP_AFTER:0}    # N건째를 DB에 반영한 직후 정상 종료를 시작한다. 0이면 끈다
+spring:
+  main:
+    banner-mode: off
+  datasource:
+    url: jdbc:postgresql://localhost:15435/lab
+    username: lab
+    password: lab
+    hikari:
+      maximum-pool-size: 4
+  kafka:
+    bootstrap-servers: localhost:19092
+    consumer:
+      group-id: ${GROUP:lab}
+      client-id: ${INSTANCE:A}
+      # 커밋된 오프셋이 없는 새 그룹은 처음부터 읽는다. Kafka 기본값은 latest라 이미 쌓인 레코드를 건너뛴다
+      auto-offset-reset: earliest
+      max-poll-records: ${MAX_POLL_RECORDS:500}
+      properties:
+        max.poll.interval.ms: ${MAX_POLL_INTERVAL_MS:300000}
+        session.timeout.ms: ${SESSION_TIMEOUT_MS:45000}
+        partition.assignment.strategy: ${ASSIGNOR:org.apache.kafka.clients.consumer.RangeAssignor,org.apache.kafka.clients.consumer.CooperativeStickyAssignor}
+        interceptor.classes: lab.command.PollLog
+    listener:
+      ack-mode: ${ACK_MODE:batch}
+logging:
+  pattern:
+    console: "%d{HH:mm:ss.SSS} [${INSTANCE:A}] %-5level %logger{0} - %msg%n"
+  level:
+    root: warn
+    lab: info
+    # 이탈·재할당·커밋 실패는 라이브러리가 남기는 로그로 본다. 운영에서 보게 될 줄이다
+    org.springframework.kafka.listener: info
+    org.apache.kafka.clients.consumer.internals.ConsumerCoordinator: info

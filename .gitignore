@@ -4,3 +4,5 @@ jpa/build/
 jpa/.gradle/
 concurrency/build/
 concurrency/.gradle/
+kafka/build/
+kafka/.gradle/
