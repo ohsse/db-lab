@@ -19,6 +19,7 @@ PostgreSQL·JPA·Redis·Kafka에서 자주 만나는 성능·정합성 문제를
 | [7. 캐시 무효화와 stampede](#7-캐시-무효화와-stampede) | 캐시에 낡은 값이 남거나, 인기 키가 만료되면? | 커밋 전에 지우면 낡은 값이 남는다. 만료 1회당 DB 조회 200번 → 1번 |
 | [8. Kafka 중복 소비와 멱등 처리](#8-kafka-중복-소비와-멱등-처리) | 메시지 10건이 왜 20번 처리되나? | 느린 처리로 20번, 강제 종료로 14번 처리. 멱등 처리로 반영은 10번 |
 | [9. Kafka 재시도·DLT와 순서](#9-kafka-재시도dlt와-순서) | 실패한 명령을 다시 처리하면 순서는? | 논블로킹 재시도와 DLT 재처리에서 설정값이 100 → 30으로 되돌아감. 순번 확인으로 100 유지 |
+| [10. Kafka lag과 concurrency](#10-kafka-lag과-concurrency) | 컨슈머를 늘리면 lag이 줄어드나? | 파티션 4개에 컨슈머 8개면 4개는 논다. 설비 하나에 몰리면 8개로 늘려도 가장 바쁜 컨슈머는 260건 그대로 |
 
 **환경:** Windows 11, Docker Desktop, PostgreSQL 18.7, Redis 8.4.10, Kafka 3.9.2, Spring Boot 3.5.16, JDK 25, k6 2.4.0
 
@@ -313,6 +314,33 @@ DB 조회 한 번에 `pg_sleep`으로 200ms가 걸리게 했다.
 
 ---
 
+## 10. Kafka lag과 concurrency
+
+코드: [`kafka/`](kafka/) (`src/main/java/lab/command/lag/`, `scripts/lag.sh`)
+
+파티션 4개에 명령 400건(건당 처리 50ms)을 쌓고 컨슈머 수를 바꿨다. 균등은 설비 40대가 10건씩, 편중은 설비 하나가 200건을 보낸 것이다.
+
+### 가장 바쁜 컨슈머가 소진 시간을 정한다
+
+| 조건 | 컨슈머 | 노는 컨슈머 | 가장 바쁜 컨슈머 | 첫 건부터 마지막 건까지 |
+|---|---|---|---|---|
+| 균등 | 1 | 0 | 400건 | 22.7~25.4초 |
+| 균등 | 4 | 0 | **130건** | 7.3~7.4초 |
+| 균등 | 8 | **4** | **130건** | 7.3~7.6초 |
+| 편중 | 4 | 0 | **260건** | 14.7~14.8초 |
+| 편중 | 8 | **4** | **260건** | 14.6~14.7초 |
+
+- 파티션 수를 넘는 컨슈머는 파티션을 받지 못한다. `--describe`에는 나오지 않고 `--members`로 봐야 보인다.
+- 설비 40대가 똑같이 보내도 파티션별 건수는 50·100·130·120이었다. 키 해시가 설비를 고르게 나누지 않는다.
+- 편중에서 절반을 처리했을 때 lag은 한 파티션에만 150~180이 남았다. 합계만 보면 컨슈머가 모자란 것처럼 보인다.
+
+### 이 수치로 말할 수 없는 것
+
+- 파티션별 건수는 이 설비 이름과 파티션 4개의 해시 결과다. 이름이나 파티션 수가 바뀌면 달라진다.
+- 처리 시간은 `sleep`으로 고정했다. 앱 여러 대와 커넥션 풀의 영향은 재지 않았다.
+
+---
+
 ## 실행
 
 Docker와 JDK 25가 필요하다. 명령은 Git Bash 기준이다. 계정 `lab` / `lab`은 로컬 학습용이다.
@@ -371,6 +399,17 @@ docker compose up -d --wait
 ./scripts/failure.sh nonblocking                   # transient, exhaust, poison, late도 있다
 ORDER_GUARD=true ./scripts/failure.sh nonblocking  # 순번 확인을 켠다
 REPLAY=true ./scripts/failure.sh exhaust           # DLT를 다시 넣는다
+docker compose down -v
+```
+
+### 실험 10 (실험 8과 같은 인프라)
+
+```bash
+cd kafka
+docker compose up -d --wait
+./gradlew test bootJar
+CONCURRENCY=4 ./scripts/lag.sh uniform   # 컨슈머 수를 1, 4, 8로 바꾼다
+CONCURRENCY=8 ./scripts/lag.sh skew      # 설비 하나에 몰린 경우
 docker compose down -v
 ```
 
